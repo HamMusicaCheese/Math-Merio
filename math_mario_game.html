@@ -1,0 +1,270 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Math Quest: Mini Adventure</title>
+<style>
+  :root{--bg:#9ad3ff;--ground:#4b8b3b;--player:#ff4757;--accent:#ffd166}
+  *{box-sizing:border-box;font-family:Segoe UI,Arial,sans-serif}
+  body{margin:0;background:linear-gradient(#9ad3ff,#cbe7ff);overflow:hidden;}
+  #gameWrap{position:relative;width:100vw;height:100vh;}
+  canvas{background:transparent;display:block}
+  #hud{position:absolute;left:12px;top:12px;padding:10px;background:rgba(255,255,255,0.8);border-radius:8px}
+  #hud b{display:block}
+  #questionModal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:320px;background:white;border-radius:12px;padding:16px;box-shadow:0 8px 30px rgba(0,0,0,0.25);display:none;z-index:20}
+  #qText{margin-bottom:10px;font-weight:600}
+  .ansBtn{display:inline-block;margin:6px;padding:8px 10px;background:var(--accent);border-radius:8px;border:none;font-weight:600;cursor:pointer}
+  .small{font-size:12px;color:#333}
+  #startScreen{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:30}
+  #titleCard{background:linear-gradient(180deg,#fff 0,#ffdfe0);padding:24px;border-radius:12px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,0.25)}
+  #titleCard h1{margin:0 0 8px 0;font-size:28px;color:#1b2430}
+  #startBtn{padding:10px 16px;border-radius:10px;border:none;background:#2ec4b6;color:white;font-weight:700;cursor:pointer}
+  #footerTip{position:absolute;right:12px;bottom:12px;background:rgba(255,255,255,0.8);padding:8px;border-radius:8px;font-size:12px}
+  #winBanner{position:absolute;left:50%;top:10%;transform:translateX(-50%);padding:12px 18px;background:rgba(255,255,255,0.95);border-radius:10px;display:none;z-index:40;font-weight:800}
+</style>
+</head>
+<body>
+<div id="gameWrap">
+  <canvas id="game"></canvas>
+  <div id="hud"><b>Math Quest</b><div class="small">Stars: <span id="stars">0</span></div></div>
+  <div id="questionModal" role="dialog" aria-hidden="true">
+    <div id="qText">Question</div>
+    <div id="answers"></div>
+    <div style="margin-top:10px;text-align:right"><button id="closeQ" class="ansBtn" style="background:#ccc">Skip</button></div>
+  </div>
+  <div id="startScreen">
+    <div id="titleCard">
+      <h1>Math Quest: Mini Adventure</h1>
+      <p class="small">Collect stars by answering math questions from units: Ratios, Probability, Integers, Algebra, Geometry, Rates, Data.</p>
+      <div style="margin-top:12px">
+        <button id="startBtn">Start Game</button>
+      </div>
+      <p class="small" style="margin-top:8px">Use ← → to move, ↑ to jump. Collect question chests to answer!</p>
+    </div>
+  </div>
+  <div id="winBanner">You finished! Great job 🎉 Refresh to play again.</div>
+  <div id="footerTip">Tip: Correct answers give stars and power jump!</div>
+</div>
+
+<script>
+// Basic platformer + question system
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let W = canvas.width = window.innerWidth;
+let H = canvas.height = window.innerHeight;
+
+window.addEventListener('resize', ()=>{W=canvas.width=window.innerWidth; H=canvas.height=window.innerHeight; draw();});
+
+// Player & world state
+const gravity = 0.8;
+let keys = {};
+document.addEventListener('keydown', e=>{ keys[e.key]=true; if(e.key===' '||e.key==='ArrowUp') e.preventDefault(); });
+document.addEventListener('keyup', e=>{ keys[e.key]=false; });
+
+const groundY = H - 120;
+let stars = 0;
+document.getElementById('stars').innerText = stars;
+
+// Simple level layout with platforms and "chests" that trigger questions
+const platforms = [
+  {x:0,y:groundY,width:W,height:120},
+  {x:150,y:groundY-140,width:220,height:20},
+  {x:430,y:groundY-230,width:180,height:20},
+  {x:680,y:groundY-180,width:140,height:20},
+  {x:920,y:groundY-260,width:220,height:20},
+  {x:1200,y:groundY-150,width:260,height:20},
+  {x:1600,y:groundY-200,width:260,height:20}
+];
+
+let chests = [
+  {x:200,y:groundY-180,unit:0,asked:false},
+  {x:470,y:groundY-270,unit:1,asked:false},
+  {x:730,y:groundY-210,unit:2,asked:false},
+  {x:980,y:groundY-300,unit:3,asked:false},
+  {x:1260,y:groundY-210,unit:4,asked:false},
+  {x:1660,y:groundY-260,unit:5,asked:false},
+  {x:1850,y:groundY-320,unit:6,asked:false},
+];
+
+const questions = [
+  // unit 0 Ratios & Proportions (mid difficulty)
+  {q:"Recipe uses 4 cups flour for every 7 cups sugar. If you have 28 cups sugar, how many cups flour?", opts:["12","16","14"], a:1},
+  // unit1 Probability
+  {q:"A box has 5 blue, 3 yellow, 2 red. What is the probability of picking a yellow ball?", opts:["3/10","5/10","7/10"], a:0},
+  // unit2 Integers
+  {q:"Temp is -6°C. It rises 11°C. What's the new temp?", opts:["5°C","-17°C","6°C"], a:0},
+  // unit3 Algebra
+  {q:"Solve: 4x+5x-8=21. What is x?", opts:["29/9","3","5"], a:0},
+  // unit4 Geometry
+  {q:"Rectangle 9m by 4m. What is area?", opts:["13 m²","36 m²","26 m²"], a:1},
+  // unit5 Rates
+  {q:"Cyclist travels 45 km in 3 h. Speed in km/h?", opts:["15","12","9"], a:0},
+  // unit6 Data (mean)
+  {q:"Scores: 5,7,8,6,4. What is the mean?", opts:["6","5","7"], a:0}
+];
+
+// Player
+const player = {x:60,y:groundY-60,w:44,h:56,vy:0,onGround:false,dir:1};
+let cameraX=0;
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  // sky gradient already via body; draw scenery
+  // ground & platforms
+  for(const p of platforms){
+    ctx.fillStyle = '#7bb26b';
+    ctx.fillRect(p.x-cameraX,p.y,p.width,p.height);
+    ctx.strokeStyle='#2f6b39'; ctx.strokeRect(p.x-cameraX,p.y,p.width,p.height);
+  }
+  // chests
+  for(const c of chests){
+    if(c.asked) continue;
+    ctx.fillStyle='#8b5e3c'; ctx.fillRect(c.x-cameraX,c.y,36,28);
+    ctx.fillStyle='#ffdb9e'; ctx.fillRect(c.x+6-cameraX,c.y+6,24,12);
+    ctx.strokeStyle='#4b2f1f'; ctx.strokeRect(c.x-cameraX,c.y,36,28);
+  }
+  // player
+  ctx.fillStyle = '#ff4757';
+  ctx.fillRect(player.x-cameraX,player.y,player.w,player.h);
+  // HUD floor line
+  ctx.fillStyle='rgba(0,0,0,0)';
+}
+
+function update(){
+  // controls
+  if(keys['ArrowLeft']||keys['a']){ player.x -= 5; player.dir=-1; }
+  if(keys['ArrowRight']||keys['d']){ player.x += 5; player.dir=1; }
+  // jump
+  if((keys['ArrowUp']||keys['w']||keys[' ']) && player.onGround){
+    player.vy = -14; player.onGround=false;
+  }
+  // gravity
+  player.vy += gravity; player.y += player.vy;
+  // collision with platforms
+  player.onGround = false;
+  for(const p of platforms){
+    if(player.x + player.w > p.x && player.x < p.x + p.width){
+      if(player.y + player.h > p.y && player.y + player.h < p.y + p.height + 20 && player.vy >=0){
+        player.y = p.y - player.h;
+        player.vy = 0;
+        player.onGround = true;
+      }
+    }
+  }
+  // camera follow
+  cameraX = Math.max(0, player.x - W/3);
+  // chest collisions
+  for(const c of chests){
+    if(c.asked) continue;
+    if(player.x + player.w > c.x && player.x < c.x + 36 && player.y + player.h > c.y && player.y < c.y + 28){
+      // trigger question
+      showQuestion(c);
+      break;
+    }
+  }
+  // keep player in world bounds
+  if(player.y > H+200){ // fell off
+    player.x = 60; player.y = groundY-60; player.vy = 0;
+  }
+}
+
+let anim=null;
+function loop(){
+  update();
+  draw();
+  anim=requestAnimationFrame(loop);
+}
+
+// Question modal
+const modal = document.getElementById('questionModal');
+const qText = document.getElementById('qText');
+const answersDiv = document.getElementById('answers');
+const closeQ = document.getElementById('closeQ');
+let activeChest = null;
+
+function showQuestion(chest){
+  activeChest = chest;
+  const q = questions[chest.unit];
+  qText.textContent = q.q;
+  answersDiv.innerHTML='';
+  q.opts.forEach((o,i)=>{
+    const btn = document.createElement('button');
+    btn.className='ansBtn';
+    btn.textContent = o;
+    btn.addEventListener('click', ()=>answer(i));
+    answersDiv.appendChild(btn);
+  });
+  modal.style.display='block';
+  modal.setAttribute('aria-hidden','false');
+  // pause game loop while modal open
+  cancelAnimationFrame(anim);
+}
+
+function answer(idx){
+  const q = questions[activeChest.unit];
+  if(idx === q.a){
+    // correct
+    stars += 1;
+    document.getElementById('stars').innerText = stars;
+    activeChest.asked = true;
+    modal.style.display='none';
+    modal.setAttribute('aria-hidden','true');
+    // small power-up: boost jump next time
+    player.vy = -12;
+    // resume
+    anim=requestAnimationFrame(loop);
+    checkWin();
+  } else {
+    // wrong - brief shake and continue
+    modal.style.display='none';
+    modal.setAttribute('aria-hidden','true');
+    // penalty: knock back
+    player.x = Math.max(0, player.x - 80);
+    anim=requestAnimationFrame(loop);
+  }
+}
+
+closeQ.addEventListener('click', ()=>{
+  modal.style.display='none';
+  modal.setAttribute('aria-hidden','true');
+  anim=requestAnimationFrame(loop);
+});
+
+document.getElementById('startBtn').addEventListener('click', ()=>{
+  document.getElementById('startScreen').style.display='none';
+  anim=requestAnimationFrame(loop);
+});
+
+function checkWin(){
+  const allDone = chests.every(c=>c.asked);
+  if(allDone){
+    document.getElementById('winBanner').style.display='block';
+    cancelAnimationFrame(anim);
+  }
+}
+
+// initial draw
+draw();
+
+// simple touch controls for mobile (arrows on screen)
+let touchControlsCreated=false;
+function createTouchControls(){
+  if(touchControlsCreated) return;
+  touchControlsCreated=true;
+  const left = document.createElement('button'); left.textContent='◀'; left.style.position='absolute'; left.style.left='12px'; left.style.bottom='80px'; left.style.padding='12px'; left.style.fontSize='20px'; left.style.opacity=0.6;
+  const right = document.createElement('button'); right.textContent='▶'; right.style.position='absolute'; right.style.left='72px'; right.style.bottom='80px'; right.style.padding='12px'; right.style.fontSize='20px'; right.style.opacity=0.6;
+  const up = document.createElement('button'); up.textContent='▲'; up.style.position='absolute'; up.style.right='12px'; up.style.bottom='80px'; up.style.padding='12px'; up.style.fontSize='20px'; up.style.opacity=0.6;
+  document.body.appendChild(left); document.body.appendChild(right); document.body.appendChild(up);
+  left.addEventListener('touchstart', ()=>keys['ArrowLeft']=true); left.addEventListener('touchend', ()=>keys['ArrowLeft']=false);
+  right.addEventListener('touchstart', ()=>keys['ArrowRight']=true); right.addEventListener('touchend', ()=>keys['ArrowRight']=false);
+  up.addEventListener('touchstart', ()=>{ if(player.onGround) player.vy=-14; });
+}
+
+// create touch controls if small screen
+if(window.innerWidth < 700) createTouchControls();
+
+</script>
+</body>
+</html>
